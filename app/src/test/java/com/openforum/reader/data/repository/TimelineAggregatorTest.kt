@@ -1,6 +1,7 @@
 package com.openforum.reader.data.repository
 
 import com.openforum.reader.data.local.BookmarkEntity
+import com.openforum.reader.data.local.FollowedAuthorEntity
 import com.openforum.reader.data.local.KeywordRuleEntity
 import com.openforum.reader.data.local.ReadHistoryEntity
 import com.openforum.reader.domain.model.BookmarkType
@@ -100,5 +101,26 @@ class TimelineAggregatorTest {
         assertTrue(updated.hasNewReplies)
         assertEquals(37, updated.latestReplyCount)
         assertEquals(9999L, updated.updatedAt)
+    }
+
+    @Test
+    fun aggregate_supportsFollowedAuthorsMixAndFilter() {
+        val t1 = thread(1L, "500", "日常分享", 3000L).copy(author = "favorite_op")
+        val t2 = thread(1L, "501", "路人帖子", 4000L).copy(author = "stranger")
+
+        val followed = listOf(FollowedAuthorEntity(siteId = 1L, siteName = "Site1", authorName = "favorite_op"))
+
+        val onlyFollowed = TimelineAggregator.aggregate(
+            sourceLists = listOf(listOf(t1, t2)),
+            keywordRules = emptyList(),
+            readHistory = emptyList(),
+            bookmarks = emptyList(),
+            followedAuthors = followed,
+            onlyFollowedAuthors = true
+        )
+
+        assertEquals(1, onlyFollowed.size)
+        assertEquals("500", onlyFollowed[0].tid)
+        assertTrue(onlyFollowed[0].isFollowedAuthor)
     }
 }

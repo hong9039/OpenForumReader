@@ -6,37 +6,28 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Bookmarks
-import androidx.compose.material.icons.filled.DynamicFeed
-import androidx.compose.material.icons.filled.Forum
-import androidx.compose.material.icons.filled.Public
-import androidx.compose.material3.Icon
-import androidx.compose.material3.NavigationBar
-import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.lifecycle.viewmodel.compose.viewModel
-import androidx.navigation.NavGraph.Companion.findStartDestination
 import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
-import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import com.openforum.reader.ui.MainViewModel
 import com.openforum.reader.ui.screens.BoardThreadsScreen
 import com.openforum.reader.ui.screens.BookmarksScreen
 import com.openforum.reader.ui.screens.ForumsScreen
+import com.openforum.reader.ui.screens.HomeDashboardScreen
+import com.openforum.reader.ui.screens.NotificationsScreen
+import com.openforum.reader.ui.screens.SettingsScreen
 import com.openforum.reader.ui.screens.SitesScreen
 import com.openforum.reader.ui.screens.ThreadDetailScreen
 import com.openforum.reader.ui.screens.TimelineScreen
@@ -48,19 +39,15 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         val app = application as OpenForumApp
         setContent {
-            OpenForumTheme {
-                val vm: MainViewModel = viewModel(factory = MainViewModel.Factory(app.repository))
+            val vm: MainViewModel = viewModel(
+                factory = MainViewModel.Factory(app.repository, app.preferences)
+            )
+            val settings by vm.appSettings.collectAsState()
+            OpenForumTheme(settings = settings) {
                 OpenForumRoot(viewModel = vm)
             }
         }
     }
-}
-
-private enum class TopLevelTab(val route: String, val label: String, val icon: ImageVector) {
-    TIMELINE("timeline", "聚合", Icons.Default.DynamicFeed),
-    FORUMS("forums", "板块", Icons.Default.Forum),
-    BOOKMARKS("bookmarks", "待续", Icons.Default.Bookmarks),
-    SITES("sites", "站点", Icons.Default.Public)
 }
 
 @Composable
@@ -76,71 +63,89 @@ private fun OpenForumRoot(viewModel: MainViewModel) {
         }
     }
 
-    val navBackStackEntry by navController.currentBackStackEntryAsState()
-    val currentRoute = navBackStackEntry?.destination?.route
-    val showBottomBar = TopLevelTab.entries.any { it.route == currentRoute }
-
     Scaffold(
-        snackbarHost = { SnackbarHost(snackbarHostState) },
-        bottomBar = {
-            if (showBottomBar) {
-                NavigationBar {
-                    TopLevelTab.entries.forEach { tab ->
-                        NavigationBarItem(
-                            selected = currentRoute == tab.route,
-                            onClick = {
-                                navController.navigate(tab.route) {
-                                    popUpTo(navController.graph.findStartDestination().id) {
-                                        saveState = true
-                                    }
-                                    launchSingleTop = true
-                                    restoreState = true
-                                }
-                            },
-                            icon = { Icon(tab.icon, contentDescription = tab.label) },
-                            label = { Text(tab.label) }
-                        )
-                    }
-                }
-            }
-        }
+        snackbarHost = { SnackbarHost(snackbarHostState) }
     ) { innerPadding ->
         NavHost(
             navController = navController,
-            startDestination = TopLevelTab.TIMELINE.route,
+            startDestination = "home",
             modifier = Modifier.padding(innerPadding)
         ) {
-            composable(TopLevelTab.TIMELINE.route) {
-                TimelineScreen(
+            composable("home") {
+                HomeDashboardScreen(
                     viewModel = viewModel,
-                    onOpenThread = { siteId, fid, tid, page ->
-                        navController.navigate("thread/$siteId/$fid/$tid/$page")
-                    },
-                    onGoToForums = { navController.navigate(TopLevelTab.FORUMS.route) }
-                )
-            }
-
-            composable(TopLevelTab.FORUMS.route) {
-                ForumsScreen(
-                    viewModel = viewModel,
+                    onOpenMixedTimeline = { navController.navigate("timeline") },
+                    onOpenBookmarks = { navController.navigate("bookmarks") },
+                    onOpenSelectForum = { navController.navigate("sites") },
                     onOpenBoard = { siteId, fid, boardName ->
                         navController.navigate("board/$siteId/$fid/${Uri.encode(boardName)}")
                     },
-                    onGoToSites = { navController.navigate(TopLevelTab.SITES.route) }
+                    onOpenThread = { siteId, fid, tid, page ->
+                        navController.navigate("thread/$siteId/$fid/$tid/$page")
+                    },
+                    onOpenNotifications = { navController.navigate("notifications") },
+                    onOpenSettings = { navController.navigate("settings") }
                 )
             }
 
-            composable(TopLevelTab.BOOKMARKS.route) {
+            composable("timeline") {
+                TimelineScreen(
+                    viewModel = viewModel,
+                    onBack = { navController.popBackStack() },
+                    onOpenThread = { siteId, fid, tid, page ->
+                        navController.navigate("thread/$siteId/$fid/$tid/$page")
+                    },
+                    onGoToForums = { navController.navigate("forums") },
+                    onOpenNotifications = { navController.navigate("notifications") },
+                    onOpenSettings = { navController.navigate("settings") }
+                )
+            }
+
+            composable("forums") {
+                ForumsScreen(
+                    viewModel = viewModel,
+                    onBack = { navController.popBackStack() },
+                    onOpenBoard = { siteId, fid, boardName ->
+                        navController.navigate("board/$siteId/$fid/${Uri.encode(boardName)}")
+                    },
+                    onGoToSites = { navController.navigate("sites") }
+                )
+            }
+
+            composable("bookmarks") {
                 BookmarksScreen(
                     viewModel = viewModel,
+                    onBack = { navController.popBackStack() },
                     onOpenThread = { siteId, fid, tid, page ->
                         navController.navigate("thread/$siteId/$fid/$tid/$page")
                     }
                 )
             }
 
-            composable(TopLevelTab.SITES.route) {
-                SitesScreen(viewModel = viewModel)
+            composable("sites") {
+                SitesScreen(
+                    viewModel = viewModel,
+                    onBack = { navController.popBackStack() },
+                    onOpenSiteBoards = { navController.navigate("forums") }
+                )
+            }
+
+            composable("notifications") {
+                NotificationsScreen(
+                    viewModel = viewModel,
+                    onBack = { navController.popBackStack() },
+                    onOpenThread = { siteId, fid, tid, page ->
+                        navController.navigate("thread/$siteId/$fid/$tid/$page")
+                    }
+                )
+            }
+
+            composable("settings") {
+                SettingsScreen(
+                    viewModel = viewModel,
+                    onBack = { navController.popBackStack() },
+                    onOpenSites = { navController.navigate("sites") }
+                )
             }
 
             composable(

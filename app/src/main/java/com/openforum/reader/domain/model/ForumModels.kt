@@ -37,7 +37,8 @@ data class ThreadSummary(
     val lastPostTimestamp: Long,
     val isRead: Boolean = false,
     val isContinue: Boolean = false,
-    val isFavorite: Boolean = false
+    val isFavorite: Boolean = false,
+    val isFollowedAuthor: Boolean = false
 )
 
 data class ThreadPost(
@@ -85,3 +86,15 @@ enum class BookmarkType {
     CONTINUE,
     FAVORITE
 }
+
+data class ForumNotification(
+    val id: String,
+    val siteId: Long,
+    val siteName: String,
+    val title: String,
+    val snippet: String,
+    val timeText: String,
+    val tid: String = "",
+    val fid: String = "",
+    val isPm: Boolean = false
+)

@@ -102,3 +102,30 @@ interface ReadHistoryDao {
     @Query("DELETE FROM read_history WHERE siteId = :siteId AND tid = :tid")
     suspend fun delete(siteId: Long, tid: String)
 }
+
+@Dao
+interface FollowedAuthorDao {
+    @Query("SELECT * FROM followed_authors ORDER BY createdAt DESC")
+    fun observeAll(): Flow<List<FollowedAuthorEntity>>
+
+    @Query("SELECT * FROM followed_authors")
+    suspend fun getAll(): List<FollowedAuthorEntity>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsert(author: FollowedAuthorEntity)
+
+    @Query("DELETE FROM followed_authors WHERE siteId = :siteId AND authorName = :authorName")
+    suspend fun delete(siteId: Long, authorName: String)
+}
+
+@Dao
+interface ReadingStatDao {
+    @Query("SELECT * FROM reading_stats ORDER BY dateKey DESC LIMIT 7")
+    fun observeRecent7Days(): Flow<List<ReadingStatEntity>>
+
+    @Query("SELECT * FROM reading_stats WHERE dateKey = :dateKey")
+    suspend fun getByDate(dateKey: String): ReadingStatEntity?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsert(stat: ReadingStatEntity)
+}

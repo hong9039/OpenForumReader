@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.Sync
 import androidx.compose.material3.Badge
@@ -47,6 +48,7 @@ import com.openforum.reader.ui.MainViewModel
 @Composable
 fun BookmarksScreen(
     viewModel: MainViewModel,
+    onBack: () -> Unit = {},
     onOpenThread: (siteId: Long, fid: String, tid: String, page: Int) -> Unit
 ) {
     var selectedTab by remember { mutableIntStateOf(0) }
@@ -55,9 +57,15 @@ fun BookmarksScreen(
     val isChecking by viewModel.isCheckingContinue.collectAsState()
 
     Scaffold(
+        containerColor = MaterialTheme.colorScheme.background,
         topBar = {
             TopAppBar(
                 title = { Text("待续与收藏") },
+                navigationIcon = {
+                    IconButton(onClick = onBack) {
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回")
+                    }
+                },
                 actions = {
                     if (selectedTab == 0) {
                         if (isChecking) {

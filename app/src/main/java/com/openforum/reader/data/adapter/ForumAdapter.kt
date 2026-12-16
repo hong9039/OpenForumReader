@@ -2,6 +2,7 @@ package com.openforum.reader.data.adapter
 
 import com.openforum.reader.domain.model.ActionResult
 import com.openforum.reader.domain.model.ForumCategory
+import com.openforum.reader.domain.model.ForumNotification
 import com.openforum.reader.domain.model.LoginResult
 import com.openforum.reader.domain.model.ThreadDetail
 import com.openforum.reader.domain.model.ThreadSummary
@@ -58,4 +59,7 @@ interface ForumAdapter {
     ): ActionResult
 
     fun loginPageUrl(baseUrl: String): String
+
+    suspend fun fetchNotifications(siteId: Long, siteName: String, baseUrl: String): List<ForumNotification> =
+        emptyList()
 }

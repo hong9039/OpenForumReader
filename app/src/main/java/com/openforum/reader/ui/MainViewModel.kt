@@ -3,14 +3,19 @@ package com.openforum.reader.ui
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
+import com.openforum.reader.data.local.AppSettings
 import com.openforum.reader.data.local.BookmarkEntity
+import com.openforum.reader.data.local.FollowedAuthorEntity
 import com.openforum.reader.data.local.ForumSiteEntity
 import com.openforum.reader.data.local.KeywordRuleEntity
+import com.openforum.reader.data.local.ReadingStatEntity
 import com.openforum.reader.data.local.SubscribedBoardEntity
+import com.openforum.reader.data.local.UserPreferences
 import com.openforum.reader.data.repository.ForumRepository
 import com.openforum.reader.domain.model.BookmarkType
 import com.openforum.reader.domain.model.ForumCategory
 import com.openforum.reader.domain.model.ForumEngine
+import com.openforum.reader.domain.model.ForumNotification
 import com.openforum.reader.domain.model.ThreadDetail
 import com.openforum.reader.domain.model.ThreadSummary
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -25,6 +30,7 @@ data class TimelineUiState(
     val isLoading: Boolean = false,
     val threads: List<ThreadSummary> = emptyList(),
     val searchQuery: String = "",
+    val onlyFollowedAuthors: Boolean = false,
     val errors: List<String> = emptyList()
 )
 
@@ -54,7 +60,12 @@ data class ThreadDetailUiState(
     val error: String? = null
 )
 
-class MainViewModel(private val repo: ForumRepository) : ViewModel() {
+class MainViewModel(
+    private val repo: ForumRepository,
+    private val prefs: UserPreferences
+) : ViewModel() {
+
+    val appSettings: StateFlow<AppSettings> = prefs.settings
 
     val sites: StateFlow<List<ForumSiteEntity>> = repo.observeSites()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
@@ -70,6 +81,58 @@ class MainViewModel(private val repo: ForumRepository) : ViewModel() {
 
     val favoriteBookmarks: StateFlow<List<BookmarkEntity>> = repo.observeBookmarks(BookmarkType.FAVORITE)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val followedAuthors: StateFlow<List<FollowedAuthorEntity>> = repo.observeFollowedAuthors()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val recentReadingStats: StateFlow<List<ReadingStatEntity>> = repo.observeRecentReadingStats()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    private val _notifications = MutableStateFlow<List<ForumNotification>>(emptyList())
+    val notifications: StateFlow<List<ForumNotification>> = _notifications.asStateFlow()
+
+    private val _isLoadingNotifications = MutableStateFlow(false)
+    val isLoadingNotifications: StateFlow<Boolean> = _isLoadingNotifications.asStateFlow()
+
+    fun updateSettings(transform: (AppSettings) -> AppSettings) {
+        prefs.update(transform)
+    }
+
+    fun toggleFollowAuthor(siteId: Long, authorName: String, authorId: String = "") {
+        viewModelScope.launch {
+            val followed = repo.toggleFollowAuthor(siteId, authorName, authorId)
+            showMessage(if (followed) "已关注作者：$authorName" else "已取消关注：$authorName")
+        }
+    }
+
+    fun toggleOnlyFollowedAuthors() {
+        _timelineState.update { it.copy(onlyFollowedAuthors = !it.onlyFollowedAuthors) }
+        refreshTimeline()
+    }
+
+    fun refreshNotifications() {
+        viewModelScope.launch {
+            _isLoadingNotifications.value = true
+            _notifications.value = runCatching { repo.fetchAllNotifications() }.getOrDefault(emptyList())
+            _isLoadingNotifications.value = false
+        }
+    }
+
+    fun exportBackup(onReady: (String) -> Unit) {
+        viewModelScope.launch {
+            runCatching { repo.exportBackupJson() }
+                .onSuccess { onReady(it) }
+                .onFailure { showMessage("导出失败：${it.message}") }
+        }
+    }
+
+    fun importBackup(rawJson: String) {
+        viewModelScope.launch {
+            runCatching { repo.importBackupJson(rawJson) }
+                .onSuccess { count -> showMessage("已成功导入 $count 条记录") }
+                .onFailure { showMessage("导入失败，请检查 JSON 格式：${it.message}") }
+        }
+    }
 
     private val _timelineState = MutableStateFlow(TimelineUiState())
     val timelineState: StateFlow<TimelineUiState> = _timelineState.asStateFlow()
@@ -165,7 +228,10 @@ class MainViewModel(private val repo: ForumRepository) : ViewModel() {
         viewModelScope.launch {
             _timelineState.update { it.copy(isLoading = true, errors = emptyList()) }
             val result = runCatching {
-                repo.fetchAggregatedTimeline(_timelineState.value.searchQuery)
+                repo.fetchAggregatedTimeline(
+                    searchQuery = _timelineState.value.searchQuery,
+                    onlyFollowedAuthors = _timelineState.value.onlyFollowedAuthors
+                )
             }
             result.onSuccess { (threads, errors) ->
                 _timelineState.update {
@@ -259,7 +325,15 @@ class MainViewModel(private val repo: ForumRepository) : ViewModel() {
     fun loadThreadDetail(siteId: Long, fid: String, tid: String, page: Int = 1) {
         viewModelScope.launch {
             _threadDetailState.update { it.copy(isLoading = true, error = null) }
-            runCatching { repo.fetchThreadDetail(siteId, fid, tid, page) }
+            runCatching {
+                repo.fetchThreadDetail(
+                    siteId = siteId,
+                    fid = fid,
+                    tid = tid,
+                    page = page,
+                    markReadOnOpen = prefs.settings.value.markReadOnOpen
+                )
+            }
                 .onSuccess { detail ->
                     val isCont = continueBookmarks.value.any { it.siteId == siteId && it.tid == tid }
                     val isFav = favoriteBookmarks.value.any { it.siteId == siteId && it.tid == tid }
@@ -394,10 +468,13 @@ class MainViewModel(private val repo: ForumRepository) : ViewModel() {
         }
     }
 
-    class Factory(private val repo: ForumRepository) : ViewModelProvider.Factory {
+    class Factory(
+        private val repo: ForumRepository,
+        private val prefs: UserPreferences
+    ) : ViewModelProvider.Factory {
         @Suppress("UNCHECKED_CAST")
         override fun <T : ViewModel> create(modelClass: Class<T>): T {
-            return MainViewModel(repo) as T
+            return MainViewModel(repo, prefs) as T
         }
     }
 }

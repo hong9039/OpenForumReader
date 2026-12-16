@@ -3,6 +3,7 @@ package com.openforum.reader.data.discuz
 import com.openforum.reader.domain.model.ActionResult
 import com.openforum.reader.domain.model.ForumBoard
 import com.openforum.reader.domain.model.ForumCategory
+import com.openforum.reader.domain.model.ForumNotification
 import com.openforum.reader.domain.model.LoginResult
 import com.openforum.reader.domain.model.ThreadDetail
 import com.openforum.reader.domain.model.ThreadPost
@@ -293,6 +294,36 @@ object DiscuzParser {
                 views = views,
                 lastPostTimeText = lastPost,
                 lastPostTimestamp = System.currentTimeMillis()
+            )
+        }
+    }
+
+    fun parseNotifications(
+        siteId: Long,
+        siteName: String,
+        rawJson: String,
+        isPm: Boolean
+    ): List<ForumNotification> {
+        val root = json.parseToJsonElement(rawJson).jsonObject
+        val variables = root["Variables"]?.jsonObject ?: return emptyList()
+        val list = variables["list"]?.jsonArray ?: return emptyList()
+        return list.mapIndexedNotNull { idx, elem ->
+            val obj = elem as? JsonObject ?: return@mapIndexedNotNull null
+            val noteText = Jsoup.parse(obj.str("note").ifEmpty { obj.str("message") }).text().trim()
+            if (noteText.isEmpty()) return@mapIndexedNotNull null
+            val fromAuthor = obj.str("author").ifEmpty { obj.str("msgfrom") }
+            val tid = obj.str("from_id").ifEmpty {
+                Regex("tid=(\\d+)").find(obj.str("note"))?.groupValues?.get(1).orEmpty()
+            }
+            ForumNotification(
+                id = "${siteId}_${if (isPm) "pm" else "note"}_${obj.str("id").ifEmpty { idx.toString() }}",
+                siteId = siteId,
+                siteName = siteName,
+                title = if (isPm) "私信 · $fromAuthor" else "提醒 · ${fromAuthor.ifBlank { siteName }}",
+                snippet = noteText,
+                timeText = obj.str("dateline"),
+                tid = tid,
+                isPm = isPm
             )
         }
     }

@@ -3,6 +3,7 @@ package com.openforum.reader.data.discuz
 import com.openforum.reader.data.adapter.ForumAdapter
 import com.openforum.reader.domain.model.ActionResult
 import com.openforum.reader.domain.model.ForumCategory
+import com.openforum.reader.domain.model.ForumNotification
 import com.openforum.reader.domain.model.LoginResult
 import com.openforum.reader.domain.model.ThreadDetail
 import com.openforum.reader.domain.model.ThreadSummary
@@ -215,6 +216,24 @@ class DiscuzApiClient(
 
     override fun loginPageUrl(baseUrl: String): String {
         return "${normalizeBaseUrl(baseUrl)}/member.php?mod=logging&action=login"
+    }
+
+    override suspend fun fetchNotifications(
+        siteId: Long,
+        siteName: String,
+        baseUrl: String
+    ): List<ForumNotification> {
+        val normalized = normalizeBaseUrl(baseUrl)
+        val result = mutableListOf<ForumNotification>()
+        runCatching {
+            val body = executeGet(apiUrl(normalized, "module=mynotelist"))
+            result.addAll(DiscuzParser.parseNotifications(siteId, siteName, body, isPm = false))
+        }
+        runCatching {
+            val pmBody = executeGet(apiUrl(normalized, "module=mypm"))
+            result.addAll(DiscuzParser.parseNotifications(siteId, siteName, pmBody, isPm = true))
+        }
+        return result
     }
 
     fun clearSiteSession(baseUrl: String) {

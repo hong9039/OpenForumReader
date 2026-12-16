@@ -47,11 +47,13 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.openforum.reader.domain.model.BookmarkType
 import com.openforum.reader.ui.MainViewModel
+import com.openforum.reader.ui.components.BbCodeFormatBar
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ForumsScreen(
     viewModel: MainViewModel,
+    onBack: () -> Unit = {},
     onOpenBoard: (siteId: Long, fid: String, boardName: String) -> Unit,
     onGoToSites: () -> Unit
 ) {
@@ -69,9 +71,15 @@ fun ForumsScreen(
     }
 
     Scaffold(
+        containerColor = MaterialTheme.colorScheme.background,
         topBar = {
             TopAppBar(
                 title = { Text("板块目录") },
+                navigationIcon = {
+                    IconButton(onClick = onBack) {
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回")
+                    }
+                },
                 actions = {
                     state.selectedSiteId?.let { sid ->
                         IconButton(onClick = { viewModel.selectSiteAndLoadBoards(sid) }) {
@@ -321,10 +329,11 @@ fun BoardThreadsScreen(
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth()
                     )
+                    BbCodeFormatBar(onInsertTag = { tag -> message += tag })
                     OutlinedTextField(
                         value = message,
                         onValueChange = { message = it },
-                        label = { Text("正文内容（支持 Discuz! BBCode）") },
+                        label = { Text("正文内容（支持 BBCode）") },
                         minLines = 5,
                         modifier = Modifier.fillMaxWidth()
                     )

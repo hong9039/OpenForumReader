@@ -75,3 +75,21 @@ data class ReadHistoryEntity(
     val lastReplyCount: Int = 0,
     val readAt: Long = System.currentTimeMillis()
 )
+
+@Entity(
+    tableName = "followed_authors",
+    primaryKeys = ["siteId", "authorName"]
+)
+data class FollowedAuthorEntity(
+    val siteId: Long,
+    val siteName: String,
+    val authorName: String,
+    val authorId: String = "",
+    val createdAt: Long = System.currentTimeMillis()
+)
+
+@Entity(tableName = "reading_stats")
+data class ReadingStatEntity(
+    @PrimaryKey val dateKey: String, // yyyy-MM-dd
+    val threadsRead: Int = 0
+)

@@ -11,9 +11,11 @@ import androidx.room.RoomDatabase
         SubscribedBoardEntity::class,
         KeywordRuleEntity::class,
         BookmarkEntity::class,
-        ReadHistoryEntity::class
+        ReadHistoryEntity::class,
+        FollowedAuthorEntity::class,
+        ReadingStatEntity::class
     ],
-    version = 2,
+    version = 3,
     exportSchema = false
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -22,6 +24,8 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun keywordRuleDao(): KeywordRuleDao
     abstract fun bookmarkDao(): BookmarkDao
     abstract fun readHistoryDao(): ReadHistoryDao
+    abstract fun followedAuthorDao(): FollowedAuthorDao
+    abstract fun readingStatDao(): ReadingStatDao
 
     companion object {
         @Volatile

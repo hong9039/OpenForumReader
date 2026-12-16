@@ -2,15 +2,19 @@ package com.openforum.reader.data.repository
 
 import com.openforum.reader.data.adapter.ForumAdapterRouter
 import com.openforum.reader.data.local.AppDatabase
+import com.openforum.reader.data.local.BackupManager
 import com.openforum.reader.data.local.BookmarkEntity
+import com.openforum.reader.data.local.FollowedAuthorEntity
 import com.openforum.reader.data.local.ForumSiteEntity
 import com.openforum.reader.data.local.KeywordRuleEntity
 import com.openforum.reader.data.local.ReadHistoryEntity
+import com.openforum.reader.data.local.ReadingStatEntity
 import com.openforum.reader.data.local.SubscribedBoardEntity
 import com.openforum.reader.domain.model.ActionResult
 import com.openforum.reader.domain.model.BookmarkType
 import com.openforum.reader.domain.model.ForumCategory
 import com.openforum.reader.domain.model.ForumEngine
+import com.openforum.reader.domain.model.ForumNotification
 import com.openforum.reader.domain.model.LoginResult
 import com.openforum.reader.domain.model.ThreadDetail
 import com.openforum.reader.domain.model.ThreadSummary
@@ -18,6 +22,9 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.Flow
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 
 class ForumRepository(
     private val db: AppDatabase,
@@ -39,6 +46,50 @@ class ForumRepository(
 
     fun observeReadHistory(): Flow<List<ReadHistoryEntity>> =
         db.readHistoryDao().observeAll()
+
+    fun observeFollowedAuthors(): Flow<List<FollowedAuthorEntity>> =
+        db.followedAuthorDao().observeAll()
+
+    fun observeRecentReadingStats(): Flow<List<ReadingStatEntity>> =
+        db.readingStatDao().observeRecent7Days()
+
+    suspend fun toggleFollowAuthor(siteId: Long, authorName: String, authorId: String = ""): Boolean {
+        val cleaned = authorName.trim()
+        if (cleaned.isEmpty()) return false
+        val existing = db.followedAuthorDao().getAll().any {
+            it.siteId == siteId && it.authorName.equals(cleaned, ignoreCase = true)
+        }
+        return if (existing) {
+            db.followedAuthorDao().delete(siteId, cleaned)
+            false
+        } else {
+            val siteName = db.siteDao().getSiteById(siteId)?.name ?: "论坛"
+            db.followedAuthorDao().upsert(
+                FollowedAuthorEntity(
+                    siteId = siteId,
+                    siteName = siteName,
+                    authorName = cleaned,
+                    authorId = authorId
+                )
+            )
+            true
+        }
+    }
+
+    suspend fun fetchAllNotifications(): List<ForumNotification> = coroutineScope {
+        val loggedSites = db.siteDao().getAllSites().filter { it.isLoggedIn }
+        loggedSites.map { site ->
+            async {
+                runCatching {
+                    router.forEngine(site.engine).fetchNotifications(site.id, site.name, site.baseUrl)
+                }.getOrDefault(emptyList())
+            }
+        }.awaitAll().flatten()
+    }
+
+    suspend fun exportBackupJson(): String = BackupManager.exportJson(db)
+
+    suspend fun importBackupJson(rawJson: String): Int = BackupManager.importJson(db, rawJson)
 
     suspend fun seedDefaultSitesIfEmpty() {
         if (db.siteDao().getAllSites().isNotEmpty()) return
@@ -198,7 +249,10 @@ class ForumRepository(
     /**
      * 并发抓取所有已加入聚合时间线的站点板块，按规则过滤、去重并排序。
      */
-    suspend fun fetchAggregatedTimeline(searchQuery: String = ""): Pair<List<ThreadSummary>, List<String>> =
+    suspend fun fetchAggregatedTimeline(
+        searchQuery: String = "",
+        onlyFollowedAuthors: Boolean = false
+    ): Pair<List<ThreadSummary>, List<String>> =
         coroutineScope {
             val sites = db.siteDao().getAllSites().associateBy { it.id }
             val boards = db.subscribedBoardDao().getTimelineBoards()
@@ -231,12 +285,15 @@ class ForumRepository(
             val rules = db.keywordRuleDao().getAllRules()
             val readHistory = db.readHistoryDao().getAll()
             val bookmarks = db.bookmarkDao().getAll()
+            val followedAuthors = db.followedAuthorDao().getAll()
 
             val merged = TimelineAggregator.aggregate(
                 sourceLists = fetchedLists,
                 keywordRules = rules,
                 readHistory = readHistory,
                 bookmarks = bookmarks,
+                followedAuthors = followedAuthors,
+                onlyFollowedAuthors = onlyFollowedAuthors,
                 searchQuery = searchQuery
             )
             merged to errors
@@ -246,19 +303,33 @@ class ForumRepository(
         siteId: Long,
         fid: String,
         tid: String,
-        page: Int = 1
+        page: Int = 1,
+        markReadOnOpen: Boolean = true
     ): ThreadDetail {
         val site = db.siteDao().getSiteById(siteId) ?: error("站点不存在")
         val detail = router.forEngine(site.engine).fetchThreadDetail(site.id, site.baseUrl, fid, tid, page)
 
-        // 自动记录已读状态
-        db.readHistoryDao().upsert(
-            ReadHistoryEntity(
-                siteId = siteId,
-                tid = tid,
-                lastReplyCount = detail.totalReplies
+        if (markReadOnOpen) {
+            db.readHistoryDao().upsert(
+                ReadHistoryEntity(
+                    siteId = siteId,
+                    tid = tid,
+                    lastReplyCount = detail.totalReplies
+                )
             )
-        )
+        }
+
+        // 记录今日阅读统计（用于首页 7 天阅读柱状图）
+        if (page == 1) {
+            val todayKey = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
+            val existingStat = db.readingStatDao().getByDate(todayKey)
+            db.readingStatDao().upsert(
+                ReadingStatEntity(
+                    dateKey = todayKey,
+                    threadsRead = (existingStat?.threadsRead ?: 0) + 1
+                )
+            )
+        }
 
         // 若在「待续」列表中，同步更新已读页码与回复数，清除新回复提醒
         val continueItem = db.bookmarkDao().find(siteId, tid, BookmarkType.CONTINUE.name)

@@ -68,6 +68,10 @@ dependencies {
     implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.7.3")
     implementation("org.jsoup:jsoup:1.18.3")
 
+    // Image Loading & In-App Browser
+    implementation("io.coil-kt:coil-compose:2.7.0")
+    implementation("androidx.browser:browser:1.8.0")
+
     // Coroutines
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")
 
