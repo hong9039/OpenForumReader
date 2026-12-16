@@ -98,7 +98,7 @@ class DiscuzApiClient(
         baseUrl: String,
         fid: String,
         boardName: String,
-        page: Int = 1
+        page: Int
     ): Pair<String, List<ThreadSummary>> {
         val normalized = normalizeBaseUrl(baseUrl)
         return runCatching {
@@ -116,7 +116,7 @@ class DiscuzApiClient(
         baseUrl: String,
         fid: String,
         tid: String,
-        page: Int = 1
+        page: Int
     ): ThreadDetail {
         val normalized = normalizeBaseUrl(baseUrl)
         val body = executeGet(apiUrl(normalized, "module=viewthread&tid=$tid&page=$page"))
@@ -191,7 +191,7 @@ class DiscuzApiClient(
         tid: String,
         message: String,
         formHash: String,
-        quotePid: String? = null
+        quotePid: String?
     ): ActionResult {
         val normalized = normalizeBaseUrl(baseUrl)
         val resolvedHash = formHash.ifBlank { fetchCurrentFormHash(normalized) }
